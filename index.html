@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>صدای طبیعی گوز</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 22px;
+    background: radial-gradient(1200px 700px at 50% 20%, #2b2118 0%, #14100c 55%, #0b0908 100%);
+    color: #f3e9d7; font-family: Tahoma, Arial, sans-serif; padding: 24px; text-align: center;
+  }
+  h1 { font-size: 26px; margin: 0; font-weight: 800; }
+  p { margin: 0; opacity: .75; font-size: 14px; line-height: 1.9; max-width: 460px; }
+  #btn {
+    width: 190px; height: 190px; border-radius: 50%; border: 0; cursor: pointer;
+    font-family: inherit; font-size: 22px; font-weight: 800; color: #2a1600;
+    background: radial-gradient(circle at 35% 30%, #ffe9a8, #ffb52e 55%, #e07b00 100%);
+    box-shadow: 0 18px 45px rgba(255,165,0,.35), inset 0 -10px 22px rgba(0,0,0,.25), inset 0 8px 18px rgba(255,255,255,.45);
+    transition: transform .08s ease, box-shadow .08s ease; user-select: none;
+  }
+  #btn:active, #btn.playing { transform: scale(.94); box-shadow: 0 8px 22px rgba(255,165,0,.35), inset 0 -6px 14px rgba(0,0,0,.3); }
+  #status { min-height: 22px; font-size: 13px; opacity: .8; }
+  .hint { font-size: 12px; opacity: .5; }
+</style>
+</head>
+<body>
+  <h1>صدای طبیعی گوز انسانی</h1>
+  <button id="btn">پخش صدا</button>
+  <div id="status"></div>
+  <p>هر بار که دکمه را بزنی یک اجرای متفاوت پخش می‌شود؛ با افت فرکانس، لرزش نامنظم و نویز جریان هوا که به‌صورت زنده با Web Audio ساخته می‌شود.</p>
+  <div class="hint">Space هم کار می‌کند</div>
+
+<script>
+let ctx = null;
+const btn = document.getElementById('btn');
+const statusEl = document.getElementById('status');
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+
+function makeDistortionCurve(k) {
+  const n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = i * 2 / n - 1;
+    curve[i] = (3 + k) * x * 20 * (Math.PI / 180) / (Math.PI + k * Math.abs(x));
+  }
+  return curve;
+}
+
+function freqCurve(dur, f0, f1, jitter) {
+  const steps = Math.max(12, Math.floor(dur / 0.025));
+  const curve = new Float32Array(steps + 1);
+  for (let i = 0; i <= steps; i++) {
+    const p = i / steps;
+    let f = f0 * Math.pow(f1 / f0, Math.pow(p, 0.8));
+    f *= 1 + Math.sin(p * rand(18, 30) + rand(0, 6)) * jitter;
+    f *= 1 + (Math.random() - 0.5) * jitter * 1.6;
+    if (Math.random() < 0.06) f *= rand(0.55, 0.8);
+    curve[i] = Math.max(28, f);
+  }
+  return curve;
+}
+
+function burstCurve(dur, base, peak) {
+  const steps = Math.max(16, Math.floor(dur / 0.03));
+  const curve = new Float32Array(steps + 1);
+  for (let i = 0; i <= steps; i++) {
+    const p = i / steps;
+    const env = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+    let v = base + Math.random() * peak;
+    if (Math.random() < 0.18) v *= rand(0.05, 0.35);
+    curve[i] = v * (0.25 + 0.75 * env);
+  }
+  return curve;
+}
+
+function playFart() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+
+  const t = ctx.currentTime + 0.01;
+  const wet = Math.random() < 0.45;
+  const dur = rand(0.65, 1.55) * (wet ? 1.15 : 1);
+  const f0 = rand(105, 185);
+  const f1 = f0 * rand(0.28, 0.45);
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.0001, t);
+  master.gain.exponentialRampToValueAtTime(rand(0.75, 1.0), t + 0.025);
+  master.gain.setValueAtTime(0.9, t + Math.max(0.05, dur - 0.18));
+  master.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  master.connect(ctx.destination);
+
+  const am = ctx.createGain();
+  am.gain.value = 0.72;
+  am.connect(master);
+
+  const lfo = ctx.createOscillator();
+  lfo.type = 'sine';
+  lfo.frequency.value = rand(19, 34);
+  const lfoGain = ctx.createGain();
+  lfoGain.gain.value = rand(0.22, 0.38);
+  lfo.connect(lfoGain); lfoGain.connect(am.gain);
+  lfo.start(t); lfo.stop(t + dur + 0.05);
+
+  const formant = ctx.createBiquadFilter();
+  formant.type = 'peaking';
+  formant.frequency.value = rand(320, 620);
+  formant.Q.value = rand(1.2, 2.4);
+  formant.gain.value = rand(5, 10);
+  formant.connect(am);
+
+  const lowpass = ctx.createBiquadFilter();
+  lowpass.type = 'lowpass';
+  lowpass.Q.value = rand(1.5, 4);
+  lowpass.frequency.setValueCurveAtTime(
+    new Float32Array([rand(750, 1100), rand(500, 700), rand(280, 420), rand(180, 280)]),
+    t, dur
+  );
+  lowpass.connect(formant);
+
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = makeDistortionCurve(rand(18, 55));
+  shaper.oversample = '4x';
+  shaper.connect(lowpass);
+
+  const curve = freqCurve(dur, f0, f1, wet ? 0.16 : 0.10);
+
+  const osc1 = ctx.createOscillator();
+  osc1.type = 'sawtooth';
+  osc1.frequency.setValueCurveAtTime(curve, t, dur);
+  osc1.connect(shaper);
+
+  const osc2 = ctx.createOscillator();
+  osc2.type = 'square';
+  const subCurve = new Float32Array(curve.length);
+  for (let i = 0; i < curve.length; i++) subCurve[i] = curve[i] * 0.5;
+  osc2.frequency.setValueCurveAtTime(subCurve, t, dur);
+  const osc2Gain = ctx.createGain(); osc2Gain.gain.value = rand(0.35, 0.6);
+  osc2.connect(osc2Gain); osc2Gain.connect(shaper);
+
+  const noiseLen = Math.ceil(ctx.sampleRate * (dur + 0.1));
+  const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+  const data = noiseBuf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < noiseLen; i++) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.02 * white) / 1.02;
+    data[i] = (white * 0.7 + last * 3.2) * 0.55;
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = noiseBuf; noise.loop = true;
+
+  const noiseFilter = ctx.createBiquadFilter();
+  noiseFilter.type = 'bandpass';
+  noiseFilter.frequency.value = wet ? rand(220, 380) : rand(380, 750);
+  noiseFilter.Q.value = rand(0.7, 1.4);
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueCurveAtTime(burstCurve(dur, 0.05, wet ? 0.5 : 0.35), t, dur);
+  noise.connect(noiseFilter); noiseFilter.connect(noiseGain); noiseGain.connect(master);
+
+  const thump = ctx.createOscillator();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(rand(85, 120), t);
+  thump.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+  const thumpGain = ctx.createGain();
+  thumpGain.gain.setValueAtTime(0.0001, t);
+  thumpGain.gain.exponentialRampToValueAtTime(0.5, t + 0.015);
+  thumpGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+  thump.connect(thumpGain); thumpGain.connect(master);
+
+  osc1.start(t); osc2.start(t); noise.start(t); thump.start(t);
+  osc1.stop(t + dur + 0.05); osc2.stop(t + dur + 0.05);
+  noise.stop(t + dur + 0.05); thump.stop(t + 0.2);
+
+  btn.classList.add('playing');
+  statusEl.textContent = wet ? 'در حال پخش... (نسخه‌ی خیس)' : 'در حال پخش...';
+  setTimeout(() => {
+    btn.classList.remove('playing');
+    statusEl.textContent = 'تمام شد. دوباره بزن.';
+  }, dur * 1000);
+}
+
+btn.addEventListener('click', playFart);
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); playFart(); }
+});
+</script>
+</body>
+</html>
